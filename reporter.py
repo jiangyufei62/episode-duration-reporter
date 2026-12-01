@@ -11,6 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from pathlib import Path, PureWindowsPath
 from typing import Callable
 
@@ -82,15 +83,46 @@ class ProbeError(ValueError):
     pass
 
 
-def find_ffprobe() -> str:
+def find_ffprobe() -> str | None:
     local_name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
     bundled = Path(__file__).resolve().with_name(local_name)
     if bundled.is_file():
         return str(bundled)
-    executable = shutil.which("ffprobe")
-    if not executable:
-        raise ValueError("找不到 ffprobe。请安装 FFmpeg 并将其加入 PATH，或把 ffprobe 放到程序目录。")
-    return executable
+    return shutil.which("ffprobe")
+
+
+def make_duration_reader() -> Callable[[Path], Decimal]:
+    executable = find_ffprobe()
+    if executable:
+        return partial(probe_duration, executable)
+
+    try:
+        import av
+    except (ImportError, OSError) as exc:
+        raise ValueError(
+            "视频读取依赖未就绪。Windows 请双击 start-windows.bat 安装依赖，"
+            "也可按 README 手动安装 Python 依赖。"
+        ) from exc
+
+    def read_duration(video: Path) -> Decimal:
+        try:
+            # Opening through Python also supports Unicode paths on Windows.
+            with video.open("rb") as source, av.open(source) as container:
+                stream = next((
+                    stream for stream in container.streams.video
+                    if not stream.disposition & av.stream.Disposition.attached_pic
+                ), None)
+                if stream is None:
+                    raise ProbeError("文件中找不到视频流。")
+                if stream.duration and stream.duration > 0 and stream.time_base:
+                    return Decimal(stream.duration) * stream.time_base.numerator / stream.time_base.denominator
+                if container.duration and container.duration > 0:
+                    return Decimal(container.duration) / av.time_base
+        except (av.FFmpegError, OSError) as exc:
+            raise ProbeError(str(exc)) from exc
+        raise ProbeError("没有可用的正数视频时长。")
+
+    return read_duration
 
 
 def probe_duration(executable: str, video: Path) -> Decimal:

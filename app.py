@@ -13,8 +13,8 @@ from threading import Thread
 from tkinter import filedialog, font, messagebox, ttk
 
 from reporter import (
-    ZERO, ScanResult, Settings, Sheet, find_ffprobe, format_duration, load_settings,
-    make_sheets, probe_duration, save_settings, scan, settings_file,
+    ZERO, ScanResult, Settings, Sheet, format_duration, load_settings, make_duration_reader,
+    make_sheets, save_settings, scan, settings_file,
 )
 
 BACKGROUND = "#edf2f7"
@@ -224,7 +224,7 @@ class ReporterApp:
         settings = self.read_settings()
         try:
             settings.validate()
-            ffprobe = find_ffprobe()
+            read_duration = make_duration_reader()
         except (ValueError, OSError) as error:
             messagebox.showerror("无法扫描", str(error), parent=self.window)
             return
@@ -250,7 +250,7 @@ class ReporterApp:
                     last_update = now
 
             try:
-                result = scan(settings, lambda path: probe_duration(ffprobe, path), progress)
+                result = scan(settings, read_duration, progress)
                 self.events.put(("scan", (result, make_sheets(result))))
             except Exception as error:
                 self.events.put(("scan_error", str(error)))

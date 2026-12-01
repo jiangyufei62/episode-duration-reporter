@@ -4,15 +4,18 @@
 
 ## 安装与启动
 
-需要 Python 3.10 或更新版本、Tkinter 和 FFmpeg 的 `ffprobe`。Windows 上可用含 Tkinter 的 [Python 安装包](https://www.python.org/downloads/windows/)，以及 [FFmpeg 下载页](https://ffmpeg.org/download.html#build-windows)提供的构建版本。将 `ffprobe.exe` 加入 PATH，或单独放在本项目的 `app.py` 同一级。
+需要 Python 3.10 或更新版本和 Tkinter。Windows 可用 [Python 官方安装包](https://www.python.org/downloads/windows/)。双击 `start-windows.bat` 即可启动，缺少依赖时脚本会先用 pip 安装，首次安装可能需要联网。
 
-在项目目录中安装报表依赖：
+程序优先使用系统 PATH 或项目目录里的 `ffprobe`。找不到时由 Python 的 PyAV 读取视频，无需单独安装 FFmpeg。
+
+也可以在项目目录中手动安装依赖并启动：
 
 ```powershell
 py -3 -m pip install -r requirements.txt
+py -3 app.py
 ```
 
-双击 `start-windows.bat`，也可以运行 `py -3 app.py`。Linux 可以用 `python3 app.py`，系统需有 Tkinter 和 `ffprobe`，报表依赖可用 `python3 -m pip install -r requirements.txt` 安装。
+Linux 可通过 `python3 -m pip install -r requirements.txt` 安装依赖，再运行 `python3 app.py`。系统需有 Tkinter。
 
 ## 操作
 
