@@ -108,6 +108,10 @@ def make_duration_reader() -> Callable[[Path], Decimal]:
             "也可按 README 手动安装 Python 依赖。"
         ) from exc
 
+    if av.logging.get_level() is None:
+        av.logging.set_level(av.logging.ERROR)
+    # Keep identical parser errors visible for each episode's own capture.
+    av.logging.set_skip_repeated(False)
     pyav_reader = partial(probe_av_duration, av)
     if not executable:
         return pyav_reader
@@ -127,7 +131,7 @@ def make_duration_reader() -> Callable[[Path], Decimal]:
 def probe_av_duration(av, video: Path) -> Decimal:
     try:
         # Let Python open the local file, including paths containing Chinese characters on Windows.
-        with video.open("rb") as source, av.open(source, timeout=30) as container:
+        with av.logging.Capture() as logs, video.open("rb") as source, av.open(source, timeout=30) as container:
             stream = next((
                 stream for stream in container.streams.video
                 if not stream.disposition & av.stream.Disposition.attached_pic
@@ -141,6 +145,11 @@ def probe_av_duration(av, video: Path) -> Decimal:
             duration = duration_from_packets(container.demux(stream))
             if duration is not None:
                 return duration
+    except av.error.InvalidDataError as exc:
+        detail = " ".join(" ".join(message.split()) for _, _, message in logs if message.strip())
+        if "moov atom not found" in detail.lower():
+            detail = "按 MP4/MOV 解析时未找到 moov 元数据（moov atom not found）。"
+        raise ProbeError(f"FFmpeg 无法解析视频数据（errno {exc.errno}）。{detail[:400]}") from exc
     except (av.FFmpegError, OSError) as exc:
         details = " ".join(str(exc).split())[:400]
         raise ProbeError(details or "PyAV 无法打开视频或读取视频包。") from exc
