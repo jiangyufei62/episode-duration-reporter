@@ -10,6 +10,7 @@ import secrets
 import subprocess
 import sys
 import webbrowser
+from collections import defaultdict
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import date
 from decimal import Decimal
@@ -31,12 +32,17 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
 }
 PREVIEW_LIMIT = 500
+TREND_DAYS = 8
 TIME_COLUMN = "原始视频时长"
 DOWNLOAD_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def preview(result: ScanResult) -> dict:
     included = result.included
+    daily_seconds = defaultdict(Decimal)
+    for episode in included:
+        daily_seconds[episode.day] += episode.seconds
+    recent_days = sorted(daily_seconds.items())[-TREND_DAYS:]
 
     def display(name, value):
         if name == TIME_COLUMN and value is not None:
@@ -52,6 +58,10 @@ def preview(result: ScanResult) -> dict:
         "included": len(included),
         "issues": len(result.issues),
         "duration": format_duration(sum((row.seconds for row in included), ZERO)),
+        "trend": [
+            {"day": day, "seconds": float(seconds), "duration": format_duration(seconds)}
+            for day, seconds in recent_days
+        ],
         "sheets": [
             {
                 "name": sheet.name, "headers": sheet.headers, "count": len(sheet.rows),

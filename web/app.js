@@ -9,13 +9,17 @@ const search = byId("search");
 const table = byId("result-table");
 const dialog = byId("row-dialog");
 const progress = byId("progress");
-const reportNames = ["每天按任务统计", "采集员每日总计", "场景累计", "Episode 明细", "异常清单"];
+const reportViews = [
+  ["Episode 明细", "list"], ["每天按任务统计", "calendar"], ["采集员每日总计", "person"],
+  ["场景累计", "chart"], ["异常清单", "issue"],
+];
 const rowDetails = new Set(["Episode 明细", "异常清单"]);
 const episodeColumns = [
   ["日期"], ["任务"], ["采集员"], ["Episode"], ["状态"], ["原始视频时长", "时长"],
   ["计时视频相对路径", "计时视频"], ["核对视频相对路径", "核对视频"],
 ];
 const perPage = 20;
+const statusFilter = byId("episode-filter");
 
 let busy = true;
 let picking = false;
@@ -24,6 +28,7 @@ let currentJob;
 let report;
 let activeTab = "Episode 明细";
 let page = 1;
+let episodeStatus = "";
 
 async function request(url, data) {
   const options = {headers: {"X-Reporter-Token": token}};
@@ -66,16 +71,27 @@ function selectTab(name) {
   activeTab = name;
   page = 1;
   search.value = "";
+  episodeStatus = "";
+  statusFilter.hidden = name !== "Episode 明细";
+  for (const button of statusFilter.children) {
+    button.setAttribute("aria-pressed", String(button.dataset.status === episodeStatus));
+  }
+  byId("report-heading").textContent = name;
   for (const button of tabs.children) {
-    button.setAttribute("aria-current", String(button.textContent === name));
+    button.setAttribute("aria-current", String(button.dataset.view === name));
   }
   renderTable();
 }
 
-for (const name of reportNames) {
+for (const [name, kind] of reportViews) {
   const button = document.createElement("button");
+  const icon = document.createElement("span");
+  icon.className = "nav-icon";
+  icon.dataset.kind = kind;
+  icon.setAttribute("aria-hidden", "true");
   button.type = "button";
-  button.textContent = name;
+  button.dataset.view = name;
+  button.append(icon, name);
   button.setAttribute("aria-current", String(name === activeTab));
   button.addEventListener("click", () => selectTab(name));
   tabs.append(button);
@@ -86,6 +102,34 @@ function setEmpty(title, description) {
   byId("empty-description").textContent = description;
 }
 
+function renderTrend(days) {
+  const chart = byId("trend-bars");
+  const empty = byId("trend-empty");
+  chart.replaceChildren();
+  chart.hidden = !days.length;
+  empty.hidden = days.length > 0;
+  if (!days.length) {
+    empty.textContent = report ? "此范围内没有计入的视频" : "扫描后按采集日显示";
+    return;
+  }
+  const max = Math.max(...days.map(({seconds}) => seconds));
+  for (const {day, seconds, duration} of days) {
+    const point = document.createElement("li");
+    const bar = document.createElement("meter");
+    const label = document.createElement("time");
+    point.title = `${day} · ${duration}`;
+    bar.className = "trend-meter";
+    bar.min = 0;
+    bar.max = max;
+    bar.value = seconds;
+    bar.setAttribute("aria-label", `${day} 有效时长 ${duration}`);
+    label.dateTime = day;
+    label.textContent = day.slice(5);
+    point.append(bar, label);
+    chart.append(point);
+  }
+}
+
 function updateReport(nextReport) {
   report = nextReport;
   for (const metric of ["duration", "tasks", "included", "issues"]) {
@@ -93,21 +137,32 @@ function updateReport(nextReport) {
   }
   byId("scope").textContent = report
     ? `${report.scope} · 识别 ${report.episodes} 条 Episode，计入 ${report.included} 条`
-    : "按任务、日期和采集员核对原始视频时长。";
+    : "按任务、日期和采集员查看已计入的原始视频。";
+  renderTrend(report?.trend ?? []);
+  const issues = byId("open-issues");
+  issues.disabled = !report;
+  issues.classList.toggle("has-issues", Boolean(report?.issues));
   byId("empty").hidden = Boolean(report);
   byId("report-content").hidden = !report;
+  byId("record-count").hidden = !report;
   selectTab(report && !report.episodes && report.issues ? "异常清单" : "Episode 明细");
   syncControls();
 }
 
 function showDetails(headers, row) {
   const list = byId("row-fields");
+  const episode = row[headers.indexOf("Episode")];
+  byId("row-heading").textContent = episode ? "Episode 明细" : "异常明细";
   list.replaceChildren();
-  for (const [index, name] of headers.entries()) {
+  const priority = ["Episode", "异常说明", "原因", "状态", "原始视频时长", "计时视频相对路径", "核对视频相对路径"];
+  for (const name of new Set([...priority, ...headers])) {
+    const index = headers.indexOf(name);
+    if (index < 0 || row[index] == null || row[index] === "") continue;
     const term = document.createElement("dt");
     const value = document.createElement("dd");
     term.textContent = name;
-    value.textContent = row[index] ?? "—";
+    value.textContent = row[index];
+    if (name.includes("路径")) value.className = "path";
     list.append(term, value);
   }
   dialog.showModal();
@@ -131,9 +186,11 @@ function renderTable() {
   }
   table.tHead.replaceChildren(head);
   const keyword = search.value.trim().toLowerCase();
-  const rows = keyword
-    ? sheet.rows.filter((row) => row.some((value) => String(value ?? "").toLowerCase().includes(keyword)))
-    : sheet.rows;
+  const statusColumn = sheet.headers.indexOf("状态");
+  const rows = sheet.rows.filter((row) => (
+    (!episodeStatus || row[statusColumn] === episodeStatus)
+    && (!keyword || row.some((value) => String(value ?? "").toLowerCase().includes(keyword)))
+  ));
   const pages = Math.max(1, Math.ceil(rows.length / perPage));
   page = Math.min(page, pages);
   const fragment = document.createDocumentFragment();
@@ -172,11 +229,11 @@ function renderTable() {
     const cell = line.insertCell();
     cell.colSpan = columns.length;
     cell.className = "no-rows";
-    cell.textContent = keyword ? "没有匹配的记录" : "本表没有记录";
+    cell.textContent = keyword || episodeStatus ? "没有匹配的记录" : "本表没有记录";
     fragment.append(line);
   }
   table.tBodies[0].replaceChildren(fragment);
-  const count = keyword ? `匹配 ${rows.length} 条` : `共 ${sheet.count} 条`;
+  const count = keyword || episodeStatus ? `匹配 ${rows.length} 条` : `共 ${sheet.count} 条`;
   const limited = sheet.count > sheet.rows.length;
   byId("record-count").textContent = limited ? `${count} · 仅预览前 ${sheet.rows.length} 条` : count;
   byId("pagination").hidden = pages === 1;
@@ -286,6 +343,20 @@ byId("export").addEventListener("click", async () => {
 });
 
 search.addEventListener("input", () => { page = 1; renderTable(); });
+statusFilter.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-status]");
+  if (!button) return;
+  episodeStatus = button.dataset.status;
+  page = 1;
+  for (const item of statusFilter.children) {
+    item.setAttribute("aria-pressed", String(item === button));
+  }
+  renderTable();
+});
+byId("open-issues").addEventListener("click", () => {
+  selectTab("异常清单");
+  byId("report-heading").scrollIntoView({block: "nearest"});
+});
 byId("previous").addEventListener("click", () => { page -= 1; renderTable(); });
 byId("next").addEventListener("click", () => { page += 1; renderTable(); });
 

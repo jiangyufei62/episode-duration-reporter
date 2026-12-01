@@ -4,71 +4,93 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="reporter-token" content="__REPORTER_TOKEN__">
-  <title>数采时长统计</title>
+  <title>数采报表</title>
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>数采时长统计</div>
-      <span class="local-status" title="应用在此计算机上读取数据"><span aria-hidden="true"></span>本机运行</span>
-    </div>
-  </header>
-  <div class="layout">
-    <aside class="settings" aria-labelledby="settings-title">
-      <form id="settings-form">
-        <h2 id="settings-title">扫描设置</h2>
-        <p class="muted">可统计全部任务，也可只扫其中一个下级目录。</p>
-        <label for="root">扫描目录</label>
-        <input id="root" name="root" type="text" placeholder="D:\data" autocomplete="off" spellcheck="false" required>
-        <button class="secondary browse" id="browse" type="button"><span class="folder-icon" aria-hidden="true"></span>选择文件夹</button>
-        <details>
-          <summary>视频目录和文件名</summary>
-          <div class="advanced">
-            <label for="raw-folder">视频子目录</label>
-            <input id="raw-folder" name="raw_folder" value="raw" autocomplete="off" spellcheck="false">
-            <label for="timing-video">计时视频</label>
-            <input id="timing-video" name="timing_video" value="left_arm_fisheye.mp4" autocomplete="off" spellcheck="false">
-            <label for="required-video">同时核对的视频</label>
-            <input id="required-video" name="required_video" value="right_arm_fisheye.mp4" autocomplete="off" spellcheck="false">
-          </div>
-        </details>
-        <button class="primary scan" id="scan" type="submit"><span class="scan-icon" aria-hidden="true"></span>扫描预览</button>
-        <progress id="progress" aria-label="扫描进度" hidden></progress>
-        <p id="status" class="scan-status" role="status" aria-live="polite"></p>
-      </form>
-      <div class="scan-note">
-        <p>两路视频齐全时，每条 Episode 只累计计时视频。缺失文件会列入异常清单。</p>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>数采报表</div>
+      <div class="navigation">
+        <p class="nav-label">报表视图</p>
+        <nav id="tabs" class="tabs" aria-label="报表视图"></nav>
       </div>
+      <div class="local-status"><span aria-hidden="true"></span>仅本机可访问</div>
     </aside>
 
-    <main>
-      <div class="overview">
+    <main class="main">
+      <header class="overview">
         <div>
           <h1>采集时长总览</h1>
-          <p class="muted" id="scope">按任务、日期和采集员核对原始视频时长。</p>
+          <p class="muted" id="scope">按任务、日期和采集员查看已计入的原始视频。</p>
         </div>
-        <button class="secondary export" id="export" type="button" disabled><span class="download-icon" aria-hidden="true">↓</span>导出 Excel</button>
-      </div>
+        <button class="secondary export" id="export" type="button" disabled><span class="download-icon" aria-hidden="true"></span>导出 Excel</button>
+      </header>
 
-      <section class="metrics" aria-label="统计结果">
-        <div class="metric total"><span>原始视频总时长</span><strong id="duration">—</strong></div>
-        <div class="metric"><span>已识别任务</span><strong id="tasks">—</strong></div>
-        <div class="metric"><span>计入的 Episode</span><strong id="included">—</strong></div>
-        <div class="metric"><span>异常记录</span><strong id="issues">—</strong></div>
+      <section class="source" aria-label="扫描设置">
+        <form id="settings-form">
+          <div class="source-line">
+            <span class="source-icon" aria-hidden="true"><span class="folder-icon"></span></span>
+            <div class="path-field">
+              <label for="root">扫描目录</label>
+              <input id="root" name="root" type="text" placeholder="D:\data" autocomplete="off" spellcheck="false" required>
+            </div>
+            <div class="source-actions">
+              <button class="secondary" id="browse" type="button">选择文件夹</button>
+              <button class="primary" id="scan" type="submit">扫描预览<span class="right-arrow" aria-hidden="true"></span></button>
+            </div>
+          </div>
+          <details class="options">
+            <summary>视频目录和文件名</summary>
+            <div class="advanced">
+              <label>视频子目录<input id="raw-folder" name="raw_folder" value="raw" autocomplete="off" spellcheck="false"></label>
+              <label>计时视频<input id="timing-video" name="timing_video" value="left_arm_fisheye.mp4" autocomplete="off" spellcheck="false"></label>
+              <label>同时核对的视频<input id="required-video" name="required_video" value="right_arm_fisheye.mp4" autocomplete="off" spellcheck="false"></label>
+            </div>
+            <p class="muted">两路视频齐全时，每条 Episode 只累计计时视频。</p>
+          </details>
+          <progress id="progress" aria-label="扫描进度" hidden></progress>
+          <p id="status" class="scan-status" role="status" aria-live="polite"></p>
+        </form>
       </section>
 
-      <section class="reports" aria-label="扫描明细">
-        <nav id="tabs" class="tabs" aria-label="报表"></nav>
+      <section class="summary" aria-label="统计结果">
+        <div class="hero">
+          <div class="total">
+            <p>原始视频总时长</p>
+            <strong id="duration">—</strong>
+            <span class="time-unit">小时 : 分钟 : 秒</span>
+          </div>
+          <div class="trend">
+            <h2>近期采集时长</h2>
+            <p id="trend-empty">扫描后按采集日显示</p>
+            <ol class="trend-bars" id="trend-bars" aria-label="最近八个采集日的有效时长" hidden></ol>
+          </div>
+        </div>
+        <div class="summary-stats">
+          <div class="stat"><span>已识别任务</span><strong id="tasks">—</strong></div>
+          <div class="stat"><span>计入的 Episode</span><strong id="included">—</strong></div>
+          <button class="stat stat-action" id="open-issues" type="button" disabled>
+            <span>异常记录</span><strong id="issues">—</strong><span class="right-arrow" aria-hidden="true"></span>
+          </button>
+        </div>
+      </section>
+
+      <section class="reports" aria-labelledby="report-heading">
+        <div class="report-header"><h2 id="report-heading">Episode 明细</h2><p id="record-count" class="muted" aria-live="polite" hidden></p></div>
         <div id="empty" class="empty">
           <span class="empty-mark" aria-hidden="true"><span class="folder-icon"></span></span>
-          <h2 id="empty-title">还没有扫描结果</h2>
-          <p id="empty-description">选择一个数据目录，再点击「扫描预览」。</p>
+          <h3 id="empty-title">还没有扫描结果</h3>
+          <p id="empty-description">选择本地数据目录，再点击「扫描预览」。</p>
         </div>
         <div id="report-content" hidden>
           <div class="table-toolbar">
-            <p id="record-count" class="muted" aria-live="polite"></p>
+            <div class="status-filter" id="episode-filter" aria-label="筛选 Episode 状态">
+              <button type="button" data-status="" aria-pressed="true">全部</button>
+              <button type="button" data-status="已计入" aria-pressed="false">已计入</button>
+              <button type="button" data-status="异常" aria-pressed="false">异常</button>
+            </div>
             <label class="search"><span class="sr-only">搜索当前表</span><span class="search-icon" aria-hidden="true"></span>
               <input id="search" type="search" placeholder="搜索当前表" autocomplete="off">
             </label>
