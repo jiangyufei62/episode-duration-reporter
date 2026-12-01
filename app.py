@@ -41,7 +41,7 @@ class ReporterApp:
         self.settings_path = settings_file()
         try:
             settings = load_settings(self.settings_path)
-            initial_status = "请选择包含任务文件夹的数据根目录。"
+            initial_status = "请选择数据根目录或要统计的下级文件夹。"
         except (OSError, ValueError):
             settings = Settings()
             initial_status = "设置文件读取失败，已加载初始设置。"
@@ -102,7 +102,7 @@ class ReporterApp:
         inputs.columnconfigure(1, weight=1)
         inputs.columnconfigure(3, weight=1)
         ttk.Label(inputs, text="扫描设置", style="Section.TLabel").grid(row=0, column=0, columnspan=5, sticky="w")
-        self.path_input(inputs, 1, "数据根目录", "root")
+        self.path_input(inputs, 1, "扫描目录", "root")
         self.path_input(inputs, 2, "报表保存位置", "output_folder")
         self.input(inputs, 3, 0, "视频子目录", "raw_folder")
         self.input(inputs, 3, 2, "计时视频", "timing_video")
@@ -314,7 +314,12 @@ class ReporterApp:
             else:
                 hint.configure(text=f"共 {count} 行。")
         self.progress.configure(maximum=1, value=1)
-        self.status.set("扫描完成。" if result.episodes else "扫描完成，未找到 Episode。")
+        if result.episodes:
+            self.status.set(f"{result.scope} · 识别 {len(result.episodes)} 条 · 计入 {len(included)} 条")
+            self.tabs.select(self.tables["Episode 明细"][0].master)
+        else:
+            self.status.set("未找到 Episode，请查看异常清单。")
+            self.tabs.select(self.tables["异常清单"][0].master)
         self.set_busy(False)
 
     def poll(self) -> None:

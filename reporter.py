@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -27,7 +28,8 @@ class Settings:
     output_folder: str = ""
 
     def validate(self) -> Path:
-        if not self.root.strip():
+        root_text = self.root.strip().removeprefix('"').removesuffix('"')
+        if not root_text:
             raise ValueError("请选择数据根目录。")
         for label, value in (
             ("视频子目录", self.raw_folder),
@@ -41,7 +43,9 @@ class Settings:
                 raise ValueError(f"{label}请输入一个目录名或文件名。")
         if self.timing_video.casefold() == self.required_video.casefold():
             raise ValueError("计时视频与同时核对的视频须使用不同文件名。")
-        root = Path(self.root).expanduser()
+        root = Path(root_text).expanduser()
+        if root.is_file():
+            raise ValueError("请选择视频所在的文件夹，或选择上一级采集目录。")
         if not root.is_dir():
             raise ValueError(f"数据根目录不存在或不可访问：{root}")
         return root.resolve()
@@ -171,6 +175,7 @@ class Episode:
     video: str
     seconds: Decimal | None = None
     error: str = ""
+    required_video: str = ""
 
 
 @dataclass(frozen=True)
@@ -189,6 +194,7 @@ class ScanResult:
     tasks: list[str]
     episodes: list[Episode]
     issues: list[Issue]
+    scope: str = "数据根目录"
 
     @property
     def included(self) -> list[Episode]:
@@ -198,12 +204,26 @@ class ScanResult:
 Progress = Callable[[int, int], None]
 
 
+def capture_date(name: str) -> str | None:
+    name = name.strip()
+    if re.fullmatch(r"[0-9]{8}", name):
+        name = f"{name[:4]}-{name[4:6]}-{name[6:]}"
+    match = re.fullmatch(r"([0-9]{4})[-_.]([0-9]{1,2})[-_.]([0-9]{1,2})", name)
+    if match is None:
+        return None
+    try:
+        return date(*map(int, match.groups())).isoformat()
+    except ValueError:
+        return None
+
+
 def scan(
     settings: Settings,
     read_duration: Callable[[Path], Decimal],
     progress: Progress | None = None,
 ) -> ScanResult:
     root = settings.validate()
+    base = root
     result = ScanResult(settings, [], [], [])
     candidates: list[tuple[str, str, str, Path]] = []
 
@@ -220,24 +240,51 @@ def scan(
         except OSError as exc:
             if parent == root:
                 raise ValueError(f"无法读取数据根目录：{exc}") from exc
-            result.issues.append(Issue(task, day, operator, "", str(parent.relative_to(root)), f"无法读取目录：{exc}"))
+            result.issues.append(Issue(task, day, operator, "", str(parent.relative_to(base)), f"无法读取目录：{exc}"))
             return []
 
-    for task in folders(root):
+    # Read an existing date ancestor to identify a selected date, operator, episode, or raw folder.
+    lineage = (root, *root.parents[:3])
+    selected = []
+    for depth, directory in enumerate(lineage):
+        if not directory.parent.name or not capture_date(directory.name):
+            continue
+        if depth == 3 and root.name.casefold() != settings.raw_folder.casefold():
+            continue
+        selected = [directory.parent, *reversed(lineage[:depth + 1])]
+        break
+
+    if selected:
+        task_dirs = selected[:1]
+    else:
+        task_dirs = folders(root)
+        if any(capture_date(child.name) for child in task_dirs):
+            task_dirs = selected = [root]
+    if selected:
+        base = selected[0].parent
+        result.scope = ("任务目录", "日期目录", "采集员目录", "Episode 目录", "视频子目录")[len(selected) - 1]
+
+    for task in task_dirs:
         result.tasks.append(task.name)
-        for day in folders(task, task.name):
-            try:
-                valid_day = date.fromisoformat(day.name).isoformat() == day.name
-            except ValueError:
-                valid_day = False
-            if not valid_day:
+        for day in selected[1:2] or folders(task, task.name):
+            day_name = capture_date(day.name)
+            if not day_name:
                 result.issues.append(Issue(
-                    task.name, day.name, "", "", str(day.relative_to(root)), "日期目录须为 YYYY-MM-DD。",
+                    task.name, day.name, "", "", str(day.relative_to(base)),
+                    "日期目录名无法识别。支持 YYYY-MM-DD、YYYYMMDD、YYYY.MM.DD 和 YYYY_MM_DD。",
                 ))
                 continue
-            for operator in folders(day, task.name, day.name):
-                for episode in folders(operator, task.name, day.name, operator.name):
-                    candidates.append((task.name, day.name, operator.name, episode))
+            for operator in selected[2:3] or folders(day, task.name, day_name):
+                for episode in selected[3:4] or folders(operator, task.name, day_name, operator.name):
+                    candidates.append((task.name, day_name, operator.name, episode))
+
+    if not candidates and not result.issues:
+        names = [part.name for part in selected]
+        task, day, operator = (names + ["", "", ""])[:3]
+        result.issues.append(Issue(
+            task, capture_date(day) or day, operator, "", str(root.relative_to(base)),
+            "未找到 Episode 文件夹。请核对任务、日期、采集员、Episode 这几级目录。",
+        ))
 
     total = len(candidates)
     if progress:
@@ -245,18 +292,27 @@ def scan(
     for index, (task, day, operator, episode) in enumerate(candidates, 1):
         raw = episode / settings.raw_folder
         timing = raw / settings.timing_video
-        relative = str(episode.relative_to(root))
+        required = raw / settings.required_video
+        relative = str(episode.relative_to(base))
         seconds = None
         problems = []
         try:
             if not raw.is_dir():
                 problems.append(f"缺少视频目录 {settings.raw_folder}")
             else:
-                for video in (timing, raw / settings.required_video):
+                missing_video = False
+                for video in (timing, required):
                     if not video.is_file():
                         problems.append(f"缺少视频 {video.name}")
+                        missing_video = True
                     elif video.stat().st_size == 0:
                         problems.append(f"视频文件为空 {video.name}")
+                if missing_video:
+                    names = sorted(path.name for path in raw.iterdir() if path.is_file())
+                    existing = "、".join(names[:8]) if names else "无"
+                    if len(names) > 8:
+                        existing += f"等 {len(names)} 个文件"
+                    problems.append(f"{settings.raw_folder} 里的文件：{existing}")
                 if not problems:
                     try:
                         seconds = read_duration(timing)
@@ -266,7 +322,8 @@ def scan(
             problems.append(f"无法访问视频：{exc}")
         error = "；".join(problems)
         result.episodes.append(Episode(
-            task, day, operator, episode.name, relative, str(timing.relative_to(root)), seconds, error,
+            task, day, operator, episode.name, relative, str(timing.relative_to(base)), seconds, error,
+            required_video=str(required.relative_to(base)),
         ))
         if error:
             result.issues.append(Issue(task, day, operator, episode.name, relative, error))
@@ -302,7 +359,7 @@ def make_sheets(result: ScanResult) -> list[Sheet]:
         (
             row.day, row.task, row.operator, row.name, row.path, row.video,
             row.seconds, row.seconds / Decimal(86400) if row.seconds is not None else None,
-            "已计入" if row.seconds is not None else "异常", row.error,
+            "已计入" if row.seconds is not None else "异常", row.error, row.required_video,
         )
         for row in result.episodes
     ]
@@ -313,7 +370,7 @@ def make_sheets(result: ScanResult) -> list[Sheet]:
         summarize("场景累计", ("任务",), tasks),
         Sheet("Episode 明细",
               ("日期", "任务", "采集员", "Episode", "Episode 相对路径", "计时视频相对路径",
-               "原始视频时长（秒）", "原始视频时长", "状态", "异常说明"), details),
+               "原始视频时长（秒）", "原始视频时长", "状态", "异常说明", "核对视频相对路径"), details),
         Sheet("异常清单", ("日期", "任务", "采集员", "Episode", "相对路径", "原因"), issues),
     ]
 
