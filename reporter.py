@@ -12,6 +12,7 @@ from collections import defaultdict
 from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from functools import partial
 from pathlib import Path, PureWindowsPath
 from typing import Callable
@@ -97,36 +98,93 @@ def find_ffprobe() -> str | None:
 
 def make_duration_reader() -> Callable[[Path], Decimal]:
     executable = find_ffprobe()
-    if executable:
-        return partial(probe_duration, executable)
-
     try:
         import av
     except (ImportError, OSError) as exc:
+        if executable:
+            return partial(probe_duration, executable)
         raise ValueError(
             "视频读取依赖未就绪。Windows 请双击 start-windows.bat 安装依赖，"
             "也可按 README 手动安装 Python 依赖。"
         ) from exc
 
+    pyav_reader = partial(probe_av_duration, av)
+    if not executable:
+        return pyav_reader
+
     def read_duration(video: Path) -> Decimal:
         try:
-            # Opening through Python also supports Unicode paths on Windows.
-            with video.open("rb") as source, av.open(source) as container:
-                stream = next((
-                    stream for stream in container.streams.video
-                    if not stream.disposition & av.stream.Disposition.attached_pic
-                ), None)
-                if stream is None:
-                    raise ProbeError("文件中找不到视频流。")
-                if stream.duration and stream.duration > 0 and stream.time_base:
-                    return Decimal(stream.duration) * stream.time_base.numerator / stream.time_base.denominator
-                if container.duration and container.duration > 0:
-                    return Decimal(container.duration) / av.time_base
-        except (av.FFmpegError, OSError) as exc:
-            raise ProbeError(str(exc)) from exc
-        raise ProbeError("没有可用的正数视频时长。")
+            return probe_duration(executable, video)
+        except ProbeError as ffprobe_error:
+            try:
+                return pyav_reader(video)
+            except ProbeError as pyav_error:
+                raise ProbeError(f"ffprobe：{ffprobe_error}；PyAV：{pyav_error}") from pyav_error
 
     return read_duration
+
+
+def probe_av_duration(av, video: Path) -> Decimal:
+    try:
+        # Let Python open the local file, including paths containing Chinese characters on Windows.
+        with video.open("rb") as source, av.open(source, timeout=30) as container:
+            stream = next((
+                stream for stream in container.streams.video
+                if not stream.disposition & av.stream.Disposition.attached_pic
+            ), None)
+            if stream is None:
+                raise ProbeError("文件中找不到视频流。")
+            if stream.duration and stream.duration > 0 and stream.time_base:
+                return Decimal(stream.duration) * stream.time_base.numerator / stream.time_base.denominator
+            if container.duration and container.duration > 0:
+                return Decimal(container.duration) / av.time_base
+            duration = duration_from_packets(container.demux(stream))
+            if duration is not None:
+                return duration
+    except (av.FFmpegError, OSError) as exc:
+        details = " ".join(str(exc).split())[:400]
+        raise ProbeError(details or "PyAV 无法打开视频或读取视频包。") from exc
+    raise ProbeError("已找到视频流，但文件缺少可用于确定时长的元数据或时间信息。")
+
+
+def duration_from_packets(packets) -> Decimal | None:
+    first = newest = previous = end = None
+    packet_count = timed_count = measured_count = 0
+    measured_duration = Fraction(0)
+    for packet in packets:
+        if not packet.size:  # PyAV emits an empty flush packet at the end.
+            continue
+        packet_count += 1
+        if not packet.time_base:
+            continue
+        duration = max(0, packet.duration or 0) * packet.time_base
+        if duration > 0:
+            measured_duration += duration
+            measured_count += 1
+        timestamp = packet.pts if packet.pts is not None else packet.dts
+        if timestamp is None:
+            continue
+        timed_count += 1
+        start = timestamp * packet.time_base
+        first = start if first is None else min(first, start)
+        if newest is None or start > newest:
+            previous, newest = newest, start
+        elif start < newest and (previous is None or start > previous):
+            previous = start
+        if duration > 0:
+            packet_end = start + duration
+            end = packet_end if end is None else max(end, packet_end)
+
+    if first is not None and newest is not None and timed_count == packet_count:
+        if end is None or end <= newest:
+            # A stream with timestamps can still omit the last packet's duration.
+            end = newest + (newest - previous) if previous is not None else None
+        if end is not None and end > first:
+            duration = end - first
+            return Decimal(duration.numerator) / duration.denominator
+    if packet_count and measured_count == packet_count:
+        return Decimal(measured_duration.numerator) / measured_duration.denominator
+    return None
 
 
 def probe_duration(executable: str, video: Path) -> Decimal:
@@ -162,7 +220,7 @@ def probe_duration(executable: str, video: Path) -> Decimal:
             continue
         if seconds.is_finite() and seconds > ZERO:
             return seconds
-    raise ProbeError("没有可用的正数视频时长。")
+    raise ProbeError("已找到视频流，但缺少可用的时长元数据。")
 
 
 @dataclass(frozen=True)
@@ -317,7 +375,7 @@ def scan(
                     try:
                         seconds = read_duration(timing)
                     except ProbeError as exc:
-                        problems.append(f"计时视频不可读取：{exc}")
+                        problems.append(f"无法读取计时视频时长：{exc}")
         except OSError as exc:
             problems.append(f"无法访问视频：{exc}")
         error = "；".join(problems)
