@@ -21,7 +21,7 @@ def export_workbook(result: ScanResult, destination: Path) -> None:
     workbook.remove(workbook.active)
     workbook.properties.title = "数采时长统计"
     workbook.properties.description = (
-        f"数据根目录：{result.settings.root}；"
+        f"扫描目录：{result.settings.root}；"
         f"计时视频：{result.settings.raw_folder}/{result.settings.timing_video}；"
         f"同时核对：{result.settings.required_video}。"
     )

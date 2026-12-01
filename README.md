@@ -1,10 +1,10 @@
 # episode-duration-reporter
 
-数采时长统计桌面应用。选择数据目录，预览统计结果，再导出一个 Excel 工作簿。应用以只读方式访问原始采集目录。
+数采时长统计工具。在本机浏览器选择数据目录，预览统计结果，再导出 Excel。工具仅读取原始采集目录，网页服务只监听本机 `127.0.0.1`，视频和报表均留在本机。
 
 ## 安装与启动
 
-需要 Python 3.10 或更新版本和 Tkinter。Windows 可用 [Python 官方安装包](https://www.python.org/downloads/windows/)。双击 `start-windows.bat` 即可启动，缺少依赖时脚本会先用 pip 安装，首次安装可能需要联网。
+需要 Python 3.10 或更新版本。Windows 可用 [Python 官方安装包](https://www.python.org/downloads/windows/)。双击 `start-windows.bat` 会自动打开默认浏览器。缺少依赖时脚本会先用 pip 安装，首次安装可能需要联网。若浏览器没有自动打开，可复制启动窗口里显示的 `http://127.0.0.1:…` 地址。使用期间保持启动窗口开启。
 
 程序优先使用系统 PATH 或项目目录里的 `ffprobe`。找不到时由 Python 的 PyAV 读取视频，无需单独安装 FFmpeg。
 
@@ -12,16 +12,19 @@
 
 ```powershell
 py -3 -m pip install -r requirements.txt
-py -3 app.py
+py -3 web_app.py
 ```
 
-Linux 可通过 `python3 -m pip install -r requirements.txt` 安装依赖，再运行 `python3 app.py`。系统需有 Tkinter。
+Linux 可通过 `python3 -m pip install -r requirements.txt` 安装依赖，再运行 `python3 web_app.py`。原桌面界面可用 `python app.py` 启动。
+
+「选择文件夹」按钮通过 Tkinter 打开系统窗口。如果 Python 安装中没有 Tkinter，可直接粘贴路径。
 
 ## 操作
 
 1. 在「扫描目录」选择 `D:\data` 统计全部任务。也可以直接选择某个任务、日期、采集员、Episode 或其 `raw` 目录，只统计选中的范围。
-2. 核对视频子目录和两个文件名，点击「扫描预览」。所有路径和文件名均可编辑，设置保存在当前用户的配置目录。
-3. 扫描后在「Episode 明细」核对任务名、采集员缩写、Episode 名和两个视频的相对路径。找不到 Episode 时会打开「异常清单」。点击「导出 Excel」并选择报表位置。页面最多预览每张表前 500 行，Excel 包含全量。
+2. 按需展开「视频目录和文件名」修改对应值，再点击「扫描预览」。设置保存在当前用户的配置目录。
+3. 扫描后在「Episode 明细」核对任务名、采集员缩写和 Episode 名。每行点击「查看」，可看到两个视频的完整相对路径。找不到 Episode 时会打开「异常清单」。可在当前表搜索，页面最多预览每张表前 500 行。
+4. 点击「导出 Excel」下载完整报表。保存位置由浏览器的下载设置决定。
 
 ## 目录结构和统计口径
 

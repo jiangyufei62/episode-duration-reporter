@@ -1,0 +1,309 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const token = document.querySelector('meta[name="reporter-token"]').content;
+const form = byId("settings-form");
+const inputs = [...form.querySelectorAll("input")];
+const tabs = byId("tabs");
+const search = byId("search");
+const table = byId("result-table");
+const dialog = byId("row-dialog");
+const progress = byId("progress");
+const reportNames = ["每天按任务统计", "采集员每日总计", "场景累计", "Episode 明细", "异常清单"];
+const rowDetails = new Set(["Episode 明细", "异常清单"]);
+const episodeColumns = [
+  ["日期"], ["任务"], ["采集员"], ["Episode"], ["状态"], ["原始视频时长", "时长"],
+  ["计时视频相对路径", "计时视频"], ["核对视频相对路径", "核对视频"],
+];
+const perPage = 20;
+
+let busy = true;
+let picking = false;
+let exporting = false;
+let currentJob;
+let report;
+let activeTab = "Episode 明细";
+let page = 1;
+
+async function request(url, data) {
+  const options = {headers: {"X-Reporter-Token": token}};
+  if (data !== undefined) {
+    options.method = "POST";
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(data);
+  }
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    throw new Error("无法连接本机服务，请确认启动窗口仍在运行。");
+  }
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error || "操作失败，请重试。");
+  }
+  return response;
+}
+
+async function api(url, data) {
+  return (await request(url, data)).json();
+}
+
+function setStatus(message, error = false) {
+  const status = byId("status");
+  status.textContent = message;
+  status.classList.toggle("error", error);
+}
+
+function syncControls() {
+  inputs.forEach((input) => { input.disabled = busy || exporting; });
+  byId("browse").disabled = busy || picking || exporting;
+  byId("scan").disabled = busy || picking || exporting;
+  byId("export").disabled = !report || busy || exporting;
+}
+
+function selectTab(name) {
+  activeTab = name;
+  page = 1;
+  search.value = "";
+  for (const button of tabs.children) {
+    button.setAttribute("aria-current", String(button.textContent === name));
+  }
+  renderTable();
+}
+
+for (const name of reportNames) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = name;
+  button.setAttribute("aria-current", String(name === activeTab));
+  button.addEventListener("click", () => selectTab(name));
+  tabs.append(button);
+}
+
+function setEmpty(title, description) {
+  byId("empty-title").textContent = title;
+  byId("empty-description").textContent = description;
+}
+
+function updateReport(nextReport) {
+  report = nextReport;
+  for (const metric of ["duration", "tasks", "included", "issues"]) {
+    byId(metric).textContent = report?.[metric] ?? "—";
+  }
+  byId("scope").textContent = report
+    ? `${report.scope} · 识别 ${report.episodes} 条 Episode，计入 ${report.included} 条`
+    : "按任务、日期和采集员核对原始视频时长。";
+  byId("empty").hidden = Boolean(report);
+  byId("report-content").hidden = !report;
+  selectTab(report && !report.episodes && report.issues ? "异常清单" : "Episode 明细");
+  syncControls();
+}
+
+function showDetails(headers, row) {
+  const list = byId("row-fields");
+  list.replaceChildren();
+  for (const [index, name] of headers.entries()) {
+    const term = document.createElement("dt");
+    const value = document.createElement("dd");
+    term.textContent = name;
+    value.textContent = row[index] ?? "—";
+    list.append(term, value);
+  }
+  dialog.showModal();
+}
+
+function renderTable() {
+  const sheet = report?.sheets.find(({name}) => name === activeTab);
+  if (!sheet) return;
+  const hasDetails = rowDetails.has(sheet.name);
+  const displayColumns = sheet.name === "Episode 明细"
+    ? episodeColumns.map(([name, label]) => ({name, label: label || name, index: sheet.headers.indexOf(name)}))
+    : sheet.headers.map((name, index) => ({name, label: name, index}));
+  const head = document.createElement("tr");
+  const labels = displayColumns.map(({label}) => label);
+  const columns = hasDetails ? ["明细", ...labels] : labels;
+  for (const name of columns) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = name;
+    head.append(cell);
+  }
+  table.tHead.replaceChildren(head);
+  const keyword = search.value.trim().toLowerCase();
+  const rows = keyword
+    ? sheet.rows.filter((row) => row.some((value) => String(value ?? "").toLowerCase().includes(keyword)))
+    : sheet.rows;
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  page = Math.min(page, pages);
+  const fragment = document.createDocumentFragment();
+  for (const row of rows.slice((page - 1) * perPage, page * perPage)) {
+    const line = document.createElement("tr");
+    if (hasDetails) {
+      const cell = line.insertCell();
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary row-action";
+      button.textContent = "查看";
+      button.addEventListener("click", () => showDetails(sheet.headers, row));
+      cell.append(button);
+    }
+    for (const {name, index} of displayColumns) {
+      const value = row[index];
+      const cell = line.insertCell();
+      const text = document.createElement("span");
+      text.textContent = value ?? "—";
+      if (name === "状态") text.className = value === "异常" ? "tag warning" : "tag";
+      else if (name.includes("时长") || name === "计入条数") text.className = "number";
+      else if (value && name.endsWith("视频相对路径")) {
+        text.textContent = value.split(/[\\/]/).pop();
+        text.title = value;
+      }
+      else if (String(value ?? "").length > 22) {
+        text.className = "cell-overflow";
+        text.title = value;
+      }
+      cell.append(text);
+    }
+    fragment.append(line);
+  }
+  if (!rows.length) {
+    const line = document.createElement("tr");
+    const cell = line.insertCell();
+    cell.colSpan = columns.length;
+    cell.className = "no-rows";
+    cell.textContent = keyword ? "没有匹配的记录" : "本表没有记录";
+    fragment.append(line);
+  }
+  table.tBodies[0].replaceChildren(fragment);
+  const count = keyword ? `匹配 ${rows.length} 条` : `共 ${sheet.count} 条`;
+  const limited = sheet.count > sheet.rows.length;
+  byId("record-count").textContent = limited ? `${count} · 仅预览前 ${sheet.rows.length} 条` : count;
+  byId("pagination").hidden = pages === 1;
+  byId("page-number").textContent = `${page} / ${pages}`;
+  byId("previous").disabled = page === 1;
+  byId("next").disabled = page === pages;
+}
+
+async function followScan(id) {
+  currentJob = id;
+  progress.hidden = false;
+  progress.removeAttribute("value");
+  setEmpty("正在扫描", "扫描完成后，这里会显示 Episode 明细和统计结果。");
+  while (true) {
+    const result = await api(`/api/scan/${id}`);
+    if (result.state === "ready") {
+      updateReport(result.report);
+      setStatus(result.message || "扫描完成。");
+      return;
+    }
+    if (result.state === "error") throw new Error(result.message || "扫描失败。");
+    if (result.total) {
+      progress.max = result.total;
+      progress.value = result.done;
+      setStatus(`正在核对视频 ${result.done} / ${result.total}`);
+    } else {
+      setStatus("正在查找 Episode…");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+}
+
+function resetForEditedSettings() {
+  if (!report) return;
+  setEmpty("请重新扫描", "扫描设置已修改。");
+  updateReport(undefined);
+  setStatus("");
+}
+
+form.addEventListener("input", resetForEditedSettings);
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy || picking || exporting) return;
+  busy = true;
+  updateReport(undefined);
+  setEmpty("正在扫描", "正在检查扫描目录和视频设置。");
+  setStatus("正在检查设置…");
+  try {
+    const settings = Object.fromEntries(inputs.map((input) => [input.name, input.value]));
+    const {id} = await api("/api/scan", settings);
+    await followScan(id);
+  } catch (error) {
+    setEmpty("扫描未完成", "核对扫描设置后再试。");
+    setStatus(error.message, true);
+  } finally {
+    busy = false;
+    progress.hidden = true;
+    syncControls();
+  }
+});
+
+byId("browse").addEventListener("click", async () => {
+  picking = true;
+  syncControls();
+  const root = byId("root");
+  const previousStatus = byId("status").textContent;
+  setStatus("请在系统窗口选择文件夹。");
+  try {
+    const {path} = await api("/api/folder", {initial: root.value});
+    if (path && path !== root.value) {
+      root.value = path;
+      resetForEditedSettings();
+      setStatus("");
+    } else {
+      setStatus(previousStatus);
+    }
+  } catch (error) {
+    setStatus(error.message, true);
+  } finally {
+    picking = false;
+    syncControls();
+  }
+});
+
+byId("export").addEventListener("click", async () => {
+  exporting = true;
+  syncControls();
+  setStatus("正在生成 Excel…");
+  try {
+    const response = await request(`/api/scan/${currentJob}/report`);
+    const filename = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1];
+    const url = URL.createObjectURL(await response.blob());
+    const download = document.createElement("a");
+    download.href = url;
+    download.download = filename || "episode-duration-report.xlsx";
+    document.body.append(download);
+    download.click();
+    download.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setStatus("Excel 已生成，请在浏览器下载记录中查看。");
+  } catch (error) {
+    setStatus(error.message, true);
+  } finally {
+    exporting = false;
+    syncControls();
+  }
+});
+
+search.addEventListener("input", () => { page = 1; renderTable(); });
+byId("previous").addEventListener("click", () => { page -= 1; renderTable(); });
+byId("next").addEventListener("click", () => { page += 1; renderTable(); });
+
+async function initialize() {
+  syncControls();
+  try {
+    const {settings, job, message} = await api("/api/settings");
+    for (const input of inputs) input.value = settings[input.name];
+    if (job) await followScan(job);
+    else if (message) setStatus(message, true);
+  } catch (error) {
+    setEmpty("无法加载数据", "确认本机服务正在运行，再尝试扫描。");
+    setStatus(error.message, true);
+  } finally {
+    busy = false;
+    progress.hidden = true;
+    syncControls();
+  }
+}
+
+initialize();

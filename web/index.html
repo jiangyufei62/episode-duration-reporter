@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="reporter-token" content="__REPORTER_TOKEN__">
+  <title>数采时长统计</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>数采时长统计</div>
+      <span class="local-status" title="应用在此计算机上读取数据"><span aria-hidden="true"></span>本机运行</span>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="settings" aria-labelledby="settings-title">
+      <form id="settings-form">
+        <h2 id="settings-title">扫描设置</h2>
+        <p class="muted">可统计全部任务，也可只扫其中一个下级目录。</p>
+        <label for="root">扫描目录</label>
+        <input id="root" name="root" type="text" placeholder="D:\data" autocomplete="off" spellcheck="false" required>
+        <button class="secondary browse" id="browse" type="button"><span class="folder-icon" aria-hidden="true"></span>选择文件夹</button>
+        <details>
+          <summary>视频目录和文件名</summary>
+          <div class="advanced">
+            <label for="raw-folder">视频子目录</label>
+            <input id="raw-folder" name="raw_folder" value="raw" autocomplete="off" spellcheck="false">
+            <label for="timing-video">计时视频</label>
+            <input id="timing-video" name="timing_video" value="left_arm_fisheye.mp4" autocomplete="off" spellcheck="false">
+            <label for="required-video">同时核对的视频</label>
+            <input id="required-video" name="required_video" value="right_arm_fisheye.mp4" autocomplete="off" spellcheck="false">
+          </div>
+        </details>
+        <button class="primary scan" id="scan" type="submit"><span class="scan-icon" aria-hidden="true"></span>扫描预览</button>
+        <progress id="progress" aria-label="扫描进度" hidden></progress>
+        <p id="status" class="scan-status" role="status" aria-live="polite"></p>
+      </form>
+      <div class="scan-note">
+        <p>两路视频齐全时，每条 Episode 只累计计时视频。缺失文件会列入异常清单。</p>
+      </div>
+    </aside>
+
+    <main>
+      <div class="overview">
+        <div>
+          <h1>采集时长总览</h1>
+          <p class="muted" id="scope">按任务、日期和采集员核对原始视频时长。</p>
+        </div>
+        <button class="secondary export" id="export" type="button" disabled><span class="download-icon" aria-hidden="true">↓</span>导出 Excel</button>
+      </div>
+
+      <section class="metrics" aria-label="统计结果">
+        <div class="metric total"><span>原始视频总时长</span><strong id="duration">—</strong></div>
+        <div class="metric"><span>已识别任务</span><strong id="tasks">—</strong></div>
+        <div class="metric"><span>计入的 Episode</span><strong id="included">—</strong></div>
+        <div class="metric"><span>异常记录</span><strong id="issues">—</strong></div>
+      </section>
+
+      <section class="reports" aria-label="扫描明细">
+        <nav id="tabs" class="tabs" aria-label="报表"></nav>
+        <div id="empty" class="empty">
+          <span class="empty-mark" aria-hidden="true"><span class="folder-icon"></span></span>
+          <h2 id="empty-title">还没有扫描结果</h2>
+          <p id="empty-description">选择一个数据目录，再点击「扫描预览」。</p>
+        </div>
+        <div id="report-content" hidden>
+          <div class="table-toolbar">
+            <p id="record-count" class="muted" aria-live="polite"></p>
+            <label class="search"><span class="sr-only">搜索当前表</span><span class="search-icon" aria-hidden="true"></span>
+              <input id="search" type="search" placeholder="搜索当前表" autocomplete="off">
+            </label>
+          </div>
+          <div class="table-scroll" tabindex="0" aria-label="结果表格，可横向滚动">
+            <table id="result-table"><thead></thead><tbody></tbody></table>
+          </div>
+          <div id="pagination" class="pagination" hidden>
+            <button id="previous" class="secondary" type="button">上一页</button>
+            <span id="page-number"></span>
+            <button id="next" class="secondary" type="button">下一页</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="row-dialog" aria-labelledby="row-heading">
+    <div class="dialog-head">
+      <h2 id="row-heading">记录明细</h2>
+      <form method="dialog"><button class="secondary" type="submit">关闭</button></form>
+    </div>
+    <dl id="row-fields"></dl>
+  </dialog>
+</body>
+</html>

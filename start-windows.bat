@@ -12,7 +12,7 @@ if errorlevel 1 (
     py -3 -m pip install -r requirements.txt
     if errorlevel 1 goto failed
 )
-py -3 app.py
+py -3 web_app.py
 if errorlevel 1 goto failed
 popd
 exit /b 0
