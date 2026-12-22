@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from collections import defaultdict
 from dataclasses import dataclass, fields
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from functools import partial
@@ -407,10 +407,17 @@ class Sheet:
 
 
 def make_sheets(result: ScanResult) -> list[Sheet]:
+    week_operator: dict[tuple, list[Decimal]] = defaultdict(list)
+    daily: dict[tuple, list[Decimal]] = defaultdict(list)
     task_day_operator: dict[tuple, list[Decimal]] = defaultdict(list)
     day_operator: dict[tuple, list[Decimal]] = defaultdict(list)
     tasks: dict[tuple, list[Decimal]] = {(task,): [] for task in result.tasks}
     for episode in result.included:
+        day = date.fromisoformat(episode.day)
+        monday = day - timedelta(days=day.weekday())
+        sunday = monday + timedelta(days=6)
+        week_operator[monday.isoformat(), sunday.isoformat(), episode.operator].append(episode.seconds)
+        daily[episode.day,].append(episode.seconds)
         task_day_operator[episode.day, episode.task, episode.operator].append(episode.seconds)
         day_operator[episode.day, episode.operator].append(episode.seconds)
         tasks[episode.task,].append(episode.seconds)
@@ -432,6 +439,8 @@ def make_sheets(result: ScanResult) -> list[Sheet]:
     ]
     issues = [(i.day, i.task, i.operator, i.episode, i.path, i.reason) for i in result.issues]
     return [
+        summarize("采集员每周总计", ("周一", "周日", "采集员"), week_operator),
+        summarize("每日审计时长", ("日期",), daily),
         summarize("每天按任务统计", ("日期", "任务", "采集员"), task_day_operator),
         summarize("采集员每日总计", ("日期", "采集员"), day_operator),
         summarize("场景累计", ("任务",), tasks),
