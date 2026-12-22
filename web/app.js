@@ -10,6 +10,7 @@ const table = byId("result-table");
 const dialog = byId("row-dialog");
 const progress = byId("progress");
 const reportViews = [
+  ["采集员每周总计", "person"], ["每日审计时长", "calendar"],
   ["Episode 明细", "list"], ["每天按任务统计", "calendar"], ["采集员每日总计", "person"],
   ["场景累计", "chart"], ["异常清单", "issue"],
 ];

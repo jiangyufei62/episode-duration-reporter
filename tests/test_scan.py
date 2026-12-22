@@ -69,3 +69,35 @@ class ScanTests(TestCase):
         result = self.scan_folder(empty)
         self.assertEqual(result.episodes, [])
         self.assertIn("未找到 Episode", result.issues[0].reason)
+
+    def test_export_weekly_operator_and_daily_totals(self):
+        from shutil import copytree
+
+        from openpyxl import load_workbook
+        from workbook import export_workbook
+
+        for task, day, operator in [
+            ("other", "2026-11-30", "abc"),
+            ("other", "2026-11-30", "def"),
+            ("other", "2026-12-06", "abc"),
+            ("other", "2026-12-07", "abc"),
+        ]:
+            copytree(self.raw, self.root / task / day / operator / "episode_test" / "raw")
+        (self.operator / "episode_invalid").mkdir()
+        result = scan(Settings(root=str(self.root)), lambda path: Decimal("15.25"))
+        output = self.root / "report.xlsx"
+        export_workbook(result, output)
+        book = load_workbook(output)
+        self.addCleanup(book.close)
+        self.assertEqual(book.sheetnames[:2], ["采集员每周总计", "每日审计时长"])
+        weekly, daily = book.worksheets[:2]
+        self.assertEqual([row[:-1] for row in list(weekly.values)[1:]], [
+            ("2026-11-30", "2026-12-06", "abc", 3, 45.75),
+            ("2026-11-30", "2026-12-06", "def", 1, 15.25),
+            ("2026-12-07", "2026-12-13", "abc", 1, 15.25),
+        ])
+        self.assertEqual([row[:-1] for row in list(daily.values)[1:]], [
+            ("2026-11-30", 3, 45.75),
+            ("2026-12-06", 1, 15.25),
+            ("2026-12-07", 1, 15.25),
+        ])
