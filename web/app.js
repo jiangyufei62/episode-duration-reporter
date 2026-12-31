@@ -168,9 +168,43 @@ function showDetails(headers, row) {
   dialog.showModal();
 }
 
+function renderSceneBoard(sheet) {
+  const board = byId("scene-board");
+  board.hidden = sheet.name !== "场景累计";
+  if (board.hidden) return;
+
+  const total = report.sceneParts.reduce((sum, part) => sum + part.seconds, 0);
+  const bar = document.createElement("div");
+  bar.className = "scene-bar";
+  bar.setAttribute("aria-hidden", "true");
+  board.replaceChildren();
+  const metrics = [{name: "全部场景", duration: report.duration}, ...report.sceneParts];
+  for (const {name, duration, seconds} of metrics) {
+    const tile = document.createElement("div");
+    const label = document.createElement("span");
+    const value = document.createElement("strong");
+    const note = document.createElement("small");
+    label.textContent = name;
+    value.textContent = duration;
+    if (seconds === undefined) {
+      note.textContent = `${sheet.count} 个场景 · ${report.included} 条有效记录`;
+    } else {
+      const percent = total ? seconds / total * 100 : 0;
+      note.textContent = `占总时长 ${percent.toFixed(1)}%`;
+      const segment = document.createElement("span");
+      segment.style.width = `${percent}%`;
+      bar.append(segment);
+    }
+    tile.append(label, value, note);
+    board.append(tile);
+  }
+  board.append(bar);
+}
+
 function renderTable() {
   const sheet = report?.sheets.find(({name}) => name === activeTab);
   if (!sheet) return;
+  renderSceneBoard(sheet);
   const hasDetails = rowDetails.has(sheet.name);
   const displayColumns = sheet.name === "Episode 明细"
     ? episodeColumns.map(([name, label]) => ({name, label: label || name, index: sheet.headers.indexOf(name)}))

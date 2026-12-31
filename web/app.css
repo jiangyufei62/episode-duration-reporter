@@ -352,3 +352,29 @@ dialog::backdrop { background: #19173157; }
   .stat-action strong { margin: 0; }
   .stat-action .right-arrow { display: none; }
 }
+
+#scene-board:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 12px;
+  margin: 0 20px 16px;
+}
+#scene-board > div:not(.scene-bar) {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--page);
+  border-radius: 10px;
+}
+#scene-board strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+#scene-board small { color: var(--muted); }
+#scene-board > div:first-child { background: var(--accent-light); color: var(--accent-hover); }
+#scene-board > div:nth-child(2), .scene-bar span:first-child { --tone: #4169dc; }
+#scene-board > div:nth-child(3), .scene-bar span:nth-child(2) { --tone: #008574; }
+#scene-board > div:nth-child(4), .scene-bar span:last-child { --tone: #d5791a; }
+#scene-board > div:not(:first-child) > span:only-of-type::before {
+  content: ""; display: inline-block; width: 9px; height: 9px;
+  border-radius: 50%; margin-right: 7px; background: var(--tone);
+}
+.scene-bar { grid-column: 1 / -1; display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: var(--line); }
+.scene-bar span { background: var(--tone); }

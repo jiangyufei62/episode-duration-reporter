@@ -14,7 +14,7 @@ from tkinter import filedialog, font, messagebox, ttk
 
 from reporter import (
     ZERO, ScanResult, Settings, Sheet, format_duration, load_settings, make_duration_reader,
-    make_sheets, save_settings, scan, settings_file,
+    TIME_HEADERS, make_sheets, save_settings, scan, settings_file,
 )
 
 BACKGROUND = "#edf2f7"
@@ -301,7 +301,7 @@ class ReporterApp:
                 for name, value in zip(sheet.headers, row):
                     if value is None:
                         display.append("")
-                    elif name == "原始视频时长":
+                    elif name in TIME_HEADERS:
                         display.append(format_duration(value * Decimal(86400)))
                     elif isinstance(value, Decimal):
                         display.append(f"{value:.3f}")

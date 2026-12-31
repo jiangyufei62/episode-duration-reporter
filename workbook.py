@@ -10,7 +10,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from reporter import ScanResult, make_sheets
+from reporter import TIME_HEADERS, ScanResult, make_sheets
 
 
 def export_workbook(result: ScanResult, destination: Path) -> None:
@@ -39,7 +39,7 @@ def export_workbook(result: ScanResult, destination: Path) -> None:
             cell.font = Font(bold=True, color="FFFFFF")
             cell.alignment = Alignment(vertical="center")
             widths.append(len(header) * 2 + 4)
-            if header == "原始视频时长":
+            if header in TIME_HEADERS:
                 formats[column] = "[h]:mm:ss.000"
             elif header == "原始视频时长（秒）":
                 formats[column] = "0.000"

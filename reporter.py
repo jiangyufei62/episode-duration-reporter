@@ -406,14 +406,41 @@ class Sheet:
     rows: list[tuple]
 
 
+SCENE_TYPES = ("Without Tac", "With Tac", "With Tac + Ego")
+TIME_HEADERS = ("原始视频时长", "合计时长", *SCENE_TYPES)
+
+
+def scene_type(task: str) -> tuple[str, int]:
+    for suffix, index in (("-tac+ego", 2), ("-tac", 1)):
+        if task.lower().endswith(suffix):
+            return task[:-len(suffix)], index
+    return task, 0
+
+
+def scene_sheet(tasks: dict[str, list[Decimal]]) -> Sheet:
+    durations = defaultdict(lambda: [ZERO] * len(SCENE_TYPES))
+    counts = defaultdict(int)
+    for task, values in tasks.items():
+        scene, index = scene_type(task)
+        durations[scene][index] += sum(values, ZERO)
+        counts[scene] += len(values)
+
+    rows = []
+    for scene, parts in sorted(durations.items()):
+        total = sum(parts, ZERO)
+        rows.append((scene, counts[scene], *(part / 86400 for part in parts),
+                     total / 86400, total))
+    return Sheet("场景累计", ("场景", "计入条数", *SCENE_TYPES, "合计时长", "原始视频时长（秒）"), rows)
+
+
 def make_sheets(result: ScanResult) -> list[Sheet]:
     task_day_operator: dict[tuple, list[Decimal]] = defaultdict(list)
     day_operator: dict[tuple, list[Decimal]] = defaultdict(list)
-    tasks: dict[tuple, list[Decimal]] = {(task,): [] for task in result.tasks}
+    tasks: dict[str, list[Decimal]] = {task: [] for task in result.tasks}
     for episode in result.included:
         task_day_operator[episode.day, episode.task, episode.operator].append(episode.seconds)
         day_operator[episode.day, episode.operator].append(episode.seconds)
-        tasks[episode.task,].append(episode.seconds)
+        tasks[episode.task].append(episode.seconds)
 
     def summarize(name: str, keys: tuple[str, ...], groups: dict[tuple, list[Decimal]]) -> Sheet:
         rows = []
@@ -434,7 +461,7 @@ def make_sheets(result: ScanResult) -> list[Sheet]:
     return [
         summarize("每天按任务统计", ("日期", "任务", "采集员"), task_day_operator),
         summarize("采集员每日总计", ("日期", "采集员"), day_operator),
-        summarize("场景累计", ("任务",), tasks),
+        scene_sheet(tasks),
         Sheet("Episode 明细",
               ("日期", "任务", "采集员", "Episode", "Episode 相对路径", "计时视频相对路径",
                "原始视频时长（秒）", "原始视频时长", "状态", "异常说明", "核对视频相对路径"), details),

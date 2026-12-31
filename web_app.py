@@ -21,7 +21,7 @@ from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 
 from reporter import (
-    ZERO, ScanResult, Settings, format_duration, load_settings, make_duration_reader,
+    TIME_HEADERS, SCENE_TYPES, scene_type, ZERO, ScanResult, Settings, format_duration, load_settings, make_duration_reader,
     make_sheets, save_settings, scan, settings_file,
 )
 
@@ -33,19 +33,20 @@ STATIC = {
 }
 PREVIEW_LIMIT = 500
 TREND_DAYS = 8
-TIME_COLUMN = "原始视频时长"
 DOWNLOAD_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def preview(result: ScanResult) -> dict:
     included = result.included
     daily_seconds = defaultdict(Decimal)
+    parts = [ZERO] * len(SCENE_TYPES)
     for episode in included:
+        parts[scene_type(episode.task)[1]] += episode.seconds
         daily_seconds[episode.day] += episode.seconds
     recent_days = sorted(daily_seconds.items())[-TREND_DAYS:]
 
     def display(name, value):
-        if name == TIME_COLUMN and value is not None:
+        if name in TIME_HEADERS and value is not None:
             return format_duration(value * Decimal(86400))
         if isinstance(value, Decimal):
             return f"{value:.3f}"
@@ -58,6 +59,10 @@ def preview(result: ScanResult) -> dict:
         "included": len(included),
         "issues": len(result.issues),
         "duration": format_duration(sum((row.seconds for row in included), ZERO)),
+        "sceneParts": [
+            {"name": name, "seconds": float(seconds), "duration": format_duration(seconds)}
+            for name, seconds in zip(SCENE_TYPES, parts)
+        ],
         "trend": [
             {"day": day, "seconds": float(seconds), "duration": format_duration(seconds)}
             for day, seconds in recent_days
