@@ -29,3 +29,18 @@ class SceneTests(TestCase):
         report = preview(ScanResult(Settings(), tasks, [episode], []))
         self.assertEqual(report["sceneParts"][0]["seconds"], 1)
         self.assertEqual(len(report["sheets"][2]["rows"]), 500)
+
+    def test_latest_valid_day_per_scene_and_type(self):
+        tasks = ["scene17", "scene17-tac", "scene18-tac+ego"]
+        episodes = [
+            Episode(tasks[i], f"2026-03-0{day}", "", "", "", "",
+                    Decimal(seconds) if seconds else None)
+            for i, day, seconds in [(0, 2, 5), (1, 5, 6), (1, 3, 7), (2, 8, 9), (1, 9, 0)]
+        ]
+        report = preview(ScanResult(Settings(), tasks, episodes, []))
+        self.assertEqual(report["firstDay"], "2026-03-02")
+        self.assertEqual(report["trend"][-1]["day"], "2026-03-08")
+        scene, other = report["sceneDistribution"]
+        self.assertEqual([part["latest"] for part in scene["parts"]], ["2026-03-02", "2026-03-05"])
+        self.assertEqual(scene["parts"][1]["seconds"], 13)
+        self.assertEqual(other["parts"][0]["latest"], "2026-03-08")

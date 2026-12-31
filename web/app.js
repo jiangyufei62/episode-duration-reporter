@@ -132,6 +132,8 @@ function renderTrend(days) {
 
 function updateReport(nextReport) {
   report = nextReport;
+  boardReport = undefined;
+  byId("scene-board").replaceChildren();
   for (const metric of ["duration", "tasks", "included", "issues"]) {
     byId(metric).textContent = report?.[metric] ?? "—";
   }
@@ -168,37 +170,94 @@ function showDetails(headers, row) {
   dialog.showModal();
 }
 
+function sceneNode(tag, text = "", className = "") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+
+function sceneRows(index) {
+  const rows = [];
+  for (const scene of report.sceneDistribution) {
+    const parts = scene.parts.filter(part => index === -1 || part.index === index);
+    if (!parts.length) continue;
+    rows.push({
+      name: scene.name, parts,
+      seconds: parts.reduce((sum, part) => sum + part.seconds, 0),
+      duration: index === -1 ? scene.duration : parts[0].duration,
+      latest: parts.reduce((day, part) => part.latest > day ? part.latest : day, ""),
+    });
+  }
+  return rows.sort((a, b) => b.seconds - a.seconds);
+}
+
+function drawDistribution(chart, rows, name) {
+  const heading = sceneNode("div", "", "dist-heading");
+  heading.append(sceneNode("b", name + " · 场景时长分布"),
+    sceneNode("small", "时长降序 · 最近采集日"));
+  const list = sceneNode("div", "", "dist-list");
+  const max = rows[0]?.seconds || 1;
+  for (const row of rows) {
+    const line = sceneNode("div", "", "dist-row");
+    const track = sceneNode("div", "", "dist-track");
+    const breakdown = [];
+    for (const part of row.parts) {
+      const segment = sceneNode("span", "", "tone-" + part.index);
+      segment.style.width = (100 * part.seconds / max) + "%";
+      track.append(segment);
+      breakdown.push(report.sceneParts[part.index].name + "  " + part.duration + "  ·  " + part.latest);
+    }
+    line.title = breakdown.join("\n");
+    line.append(sceneNode("span", row.name), track, sceneNode("b", row.duration),
+      sceneNode("time", row.latest));
+    list.append(line);
+  }
+  if (!rows.length) list.append(sceneNode("p", "该类型暂无有效采集记录"));
+  chart.replaceChildren(heading, list);
+}
+
+let boardReport;
 function renderSceneBoard(sheet) {
   const board = byId("scene-board");
   board.hidden = sheet.name !== "场景累计";
-  if (board.hidden) return;
-
+  if (board.hidden || boardReport === report) return;
+  boardReport = report;
   const total = report.sceneParts.reduce((sum, part) => sum + part.seconds, 0);
-  const bar = document.createElement("div");
-  bar.className = "scene-bar";
+  const bar = sceneNode("div", "", "scene-bar");
   bar.setAttribute("aria-hidden", "true");
-  board.replaceChildren();
+  const chart = sceneNode("div", "", "distribution");
+  const dates = sceneNode("div", "", "scene-dates");
+  const range = report.firstDay ? report.firstDay + " 至 " + report.trend.at(-1).day : "暂无有效数据";
+  dates.append(sceneNode("b", "采集范围  " + range), sceneNode("span", "扫描时间  " + report.scannedAt));
+  board.replaceChildren(dates);
   const metrics = [{name: "全部场景", duration: report.duration}, ...report.sceneParts];
-  for (const {name, duration, seconds} of metrics) {
-    const tile = document.createElement("div");
-    const label = document.createElement("span");
-    const value = document.createElement("strong");
-    const note = document.createElement("small");
-    label.textContent = name;
-    value.textContent = duration;
-    if (seconds === undefined) {
-      note.textContent = `${sheet.count} 个场景 · ${report.included} 条有效记录`;
-    } else {
+  metrics.forEach(({name, duration, seconds}, i) => {
+    const index = i - 1;
+    const tile = sceneNode("button", "", i ? "scene-tile tone-" + index : "scene-tile overall");
+    tile.type = "button";
+    const rows = sceneRows(index);
+    const latest = rows.reduce((day, row) => row.latest > day ? row.latest : day, "");
+    let note = report.included + " 条有效记录";
+    if (i) {
       const percent = total ? seconds / total * 100 : 0;
-      note.textContent = `占总时长 ${percent.toFixed(1)}%`;
-      const segment = document.createElement("span");
-      segment.style.width = `${percent}%`;
+      note = "占比 " + percent.toFixed(1) + "%";
+      const segment = sceneNode("span", "", "tone-" + index);
+      segment.style.width = percent + "%";
       bar.append(segment);
     }
-    tile.append(label, value, note);
+    tile.append(sceneNode("span", name), sceneNode("strong", duration),
+      sceneNode("small", rows.length + " 个场景 · " + note),
+      sceneNode("small", "最近采集  " + (latest || "—")));
+    tile.setAttribute("aria-pressed", String(i === 0));
+    tile.onclick = () => {
+      board.querySelectorAll("button").forEach(btn => btn.setAttribute("aria-pressed", String(btn === tile)));
+      drawDistribution(chart, rows, name);
+    };
     board.append(tile);
-  }
-  board.append(bar);
+    if (!i) drawDistribution(chart, rows, name);
+  });
+  board.append(bar, chart);
 }
 
 function renderTable() {

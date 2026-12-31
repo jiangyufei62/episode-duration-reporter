@@ -359,22 +359,37 @@ dialog::backdrop { background: #19173157; }
   gap: 12px;
   margin: 0 20px 16px;
 }
-#scene-board > div:not(.scene-bar) {
-  display: grid;
-  gap: 4px;
-  padding: 12px 14px;
-  background: var(--page);
-  border-radius: 10px;
+.tone-0 { --tone: #4169dc; }
+.tone-1 { --tone: #008574; }
+.tone-2 { --tone: #d5791a; }
+.scene-dates, .distribution, .scene-bar { grid-column: 1 / -1; }
+.scene-dates, .dist-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: center; }
+.scene-dates span, .distribution small, .dist-row time, .scene-tile small { color: var(--muted); font-size: 12px; }
+.scene-tile {
+  display: grid; gap: 4px; padding: 11px; text-align: left; color: inherit;
+  background: var(--page); border: 1px solid transparent; border-radius: 10px;
 }
-#scene-board strong { font-size: 18px; font-variant-numeric: tabular-nums; }
-#scene-board small { color: var(--muted); }
-#scene-board > div:first-child { background: var(--accent-light); color: var(--accent-hover); }
-#scene-board > div:nth-child(2), .scene-bar span:first-child { --tone: #4169dc; }
-#scene-board > div:nth-child(3), .scene-bar span:nth-child(2) { --tone: #008574; }
-#scene-board > div:nth-child(4), .scene-bar span:last-child { --tone: #d5791a; }
-#scene-board > div:not(:first-child) > span:only-of-type::before {
+.scene-tile:hover, .scene-tile[aria-pressed=true] {
+  border-color: var(--tone, var(--accent)); background: white;
+  box-shadow: inset 0 -3px var(--tone, var(--accent));
+}
+.scene-tile strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.scene-tile:not(.overall) span::before {
   content: ""; display: inline-block; width: 9px; height: 9px;
   border-radius: 50%; margin-right: 7px; background: var(--tone);
 }
-.scene-bar { grid-column: 1 / -1; display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: var(--line); }
-.scene-bar span { background: var(--tone); }
+.scene-bar, .dist-track { display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: var(--line); }
+.scene-bar span, .dist-track span { background: var(--tone); }
+.distribution { min-width: 0; margin-top: 6px; }
+.dist-list { max-height: 300px; overflow: auto; margin-top: 8px; }
+.dist-row {
+  display: grid; align-items: center; gap: 12px; padding: 10px 0;
+  grid-template-columns: 30% 1fr auto 82px; font-size: 13px;
+  font-variant-numeric: tabular-nums; border-top: 1px solid var(--line);
+}
+.dist-row > span { overflow-wrap: anywhere; }
+.dist-row:hover { background: var(--page); }
+@media (max-width: 850px) {
+  .dist-row { grid-template-columns: 1fr auto; gap: 5px; }
+  .dist-track { grid-row: 2; }
+}

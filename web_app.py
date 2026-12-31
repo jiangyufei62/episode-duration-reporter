@@ -12,7 +12,7 @@ import sys
 import webbrowser
 from collections import defaultdict
 from dataclasses import asdict, dataclass, fields, replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,8 +40,12 @@ def preview(result: ScanResult) -> dict:
     included = result.included
     daily_seconds = defaultdict(Decimal)
     parts = [ZERO] * len(SCENE_TYPES)
+    scenes = defaultdict(dict)
     for episode in included:
-        parts[scene_type(episode.task)[1]] += episode.seconds
+        scene, index = scene_type(episode.task)
+        parts[index] += episode.seconds
+        seconds, latest = scenes[scene].get(index, (ZERO, ""))
+        scenes[scene][index] = (seconds + episode.seconds, max(latest, episode.day))
         daily_seconds[episode.day] += episode.seconds
     recent_days = sorted(daily_seconds.items())[-TREND_DAYS:]
 
@@ -59,6 +63,16 @@ def preview(result: ScanResult) -> dict:
         "included": len(included),
         "issues": len(result.issues),
         "duration": format_duration(sum((row.seconds for row in included), ZERO)),
+        "scannedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "firstDay": min(daily_seconds, default=""),
+        "sceneDistribution": [
+            {"name": scene, "parts": [
+                {"index": index, "seconds": float(seconds), "latest": latest,
+                 "duration": format_duration(seconds)}
+                for index, (seconds, latest) in sorted(groups.items())
+            ], "duration": format_duration(sum((v[0] for v in groups.values()), ZERO))}
+            for scene, groups in sorted(scenes.items())
+        ],
         "sceneParts": [
             {"name": name, "seconds": float(seconds), "duration": format_duration(seconds)}
             for name, seconds in zip(SCENE_TYPES, parts)
