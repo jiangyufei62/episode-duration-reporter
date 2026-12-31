@@ -215,6 +215,61 @@ function drawDistribution(chart, rows, name) {
   }
   if (!rows.length) list.append(sceneNode("p", "该类型暂无有效采集记录"));
   chart.replaceChildren(heading, list);
+  if (rows.length > 10) {
+    const toggle = sceneNode("button", "查看全部 " + rows.length + " 个场景", "rank-toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", "false");
+    list.classList.add("top-ten");
+    toggle.onclick = () => {
+      const limited = list.classList.toggle("top-ten");
+      toggle.setAttribute("aria-expanded", String(!limited));
+      toggle.textContent = limited ? "查看全部 " + rows.length + " 个场景" : "仅看前 10 名";
+    };
+    chart.append(toggle);
+  }
+}
+
+function sceneDonut(total, tiles) {
+  const panel = sceneNode("section", "", "scene-share");
+  const ring = sceneNode("div", "", "share-ring");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("aria-hidden", "true");
+  const base = document.createElementNS(ns, "circle");
+  base.setAttribute("cx", "50");
+  base.setAttribute("cy", "50");
+  base.setAttribute("r", "42");
+  base.setAttribute("pathLength", "100");
+  svg.append(base);
+  const center = sceneNode("button");
+  center.type = "button";
+  center.title = "查看全部场景";
+  center.append(sceneNode("small", "总时长"), sceneNode("b", report.duration));
+  center.onclick = () => tiles[0].click();
+  ring.append(svg, center);
+  panel.append(sceneNode("b", "数据类型占比"), ring);
+  let offset = 0;
+  report.sceneParts.forEach(({name, seconds, duration}, index) => {
+    const share = total ? 100 * seconds / total : 0;
+    const legend = sceneNode("button", "", "share-key tone-" + index);
+    legend.type = "button";
+    legend.append(sceneNode("span", name), sceneNode("b", share.toFixed(1) + "%"));
+    legend.onclick = () => tiles[index + 1].click();
+    panel.append(legend);
+    if (!share) return;
+    const arc = base.cloneNode();
+    arc.classList.add("tone-" + index);
+    arc.setAttribute("stroke-dasharray", share + " 100");
+    arc.setAttribute("stroke-dashoffset", -offset);
+    const title = document.createElementNS(ns, "title");
+    title.textContent = name + " · " + duration;
+    arc.append(title);
+    arc.onclick = legend.onclick;
+    svg.append(arc);
+    offset += share;
+  });
+  return panel;
 }
 
 let boardReport;
@@ -224,8 +279,7 @@ function renderSceneBoard(sheet) {
   if (board.hidden || boardReport === report) return;
   boardReport = report;
   const total = report.sceneParts.reduce((sum, part) => sum + part.seconds, 0);
-  const bar = sceneNode("div", "", "scene-bar");
-  bar.setAttribute("aria-hidden", "true");
+  const tiles = [];
   const chart = sceneNode("div", "", "distribution");
   const dates = sceneNode("div", "", "scene-dates");
   const range = report.firstDay ? report.firstDay + " 至 " + report.trend.at(-1).day : "暂无有效数据";
@@ -242,22 +296,23 @@ function renderSceneBoard(sheet) {
     if (i) {
       const percent = total ? seconds / total * 100 : 0;
       note = "占比 " + percent.toFixed(1) + "%";
-      const segment = sceneNode("span", "", "tone-" + index);
-      segment.style.width = percent + "%";
-      bar.append(segment);
+
     }
     tile.append(sceneNode("span", name), sceneNode("strong", duration),
       sceneNode("small", rows.length + " 个场景 · " + note),
       sceneNode("small", "最近采集  " + (latest || "—")));
     tile.setAttribute("aria-pressed", String(i === 0));
     tile.onclick = () => {
-      board.querySelectorAll("button").forEach(btn => btn.setAttribute("aria-pressed", String(btn === tile)));
+      tiles.forEach(btn => btn.setAttribute("aria-pressed", String(btn === tile)));
       drawDistribution(chart, rows, name);
     };
+    tiles.push(tile);
     board.append(tile);
     if (!i) drawDistribution(chart, rows, name);
   });
-  board.append(bar, chart);
+  const charts = sceneNode("div", "", "scene-charts");
+  charts.append(sceneDonut(total, tiles), chart);
+  board.append(charts);
 }
 
 function renderTable() {
